@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "screenplan-client-local-interface"
+version = "0.1.0"
+description = "Trigger ScreenPlan scripts through the ScreenPlan Controller or Client on this machine: finds the app, reads its loopback token, calls its local API."
+requires-python = ">=3.9"
+license = { text = "ISC" }
+dependencies = [
+    "requests>=2.28",
+    "urllib3>=1.26",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[tool.setuptools.packages.find]
+include = ["screenplan_client_local_interface", "screenplan_client_local_interface.*"]
