@@ -2,6 +2,7 @@
 
 import json
 import os
+import socket
 import sys
 import time
 from dataclasses import dataclass
@@ -38,6 +39,12 @@ CERT_HOSTNAME = 'localhost'
 # the app rotates its token at every start.
 TOKEN_WAIT_SECONDS = 30
 DEFAULT_TIMEOUT_SECONDS = 60
+# How long start_controller() waits for a launched app's API, and
+# stop_controller() for the app to let go of its port. A cold start signs in,
+# makes its certificate and starts its servers; a quit is over in 2-3 s.
+START_WAIT_SECONDS = 120
+STOP_WAIT_SECONDS = 30
+POLL_SECONDS = 0.5
 
 
 class LocalInterfaceError(Exception):
@@ -248,6 +255,77 @@ class ClientLocalInterface:
     def product(self):
         """'controller' or 'client'."""
         return self.identity().get('product') or CONTROLLER
+
+    # -- starting and stopping the app ------------------------------------
+
+    def _port_open(self):
+        try:
+            with socket.create_connection((LOOPBACK_ADDRESS, self.paths.port), timeout=1):
+                return True
+        except OSError:
+            return False
+
+    def is_running(self):
+        """Whether the app answers on its port with its certificate and its
+        current token. Never waits for a new token, and never raises for a
+        missing app."""
+        if not self._port_open():
+            return False
+        try:
+            self._require_cert()
+            response = self._send('GET', '/api/host-identity', self.token(), None, None, None, 5)
+        except (LocalInterfaceError, requests.exceptions.RequestException):
+            return False
+        return 200 <= response.status_code < 300
+
+    def start_controller(self, wait=True, timeout=START_WAIT_SECONDS, app_path=None):
+        """Starts the app if it is not running yet: answers False, doing
+        nothing, when it already answers; else launches it and answers True.
+
+        It launches the installed app that owns this interface's userData
+        folder (the Controller's, or the Client's), or `app_path`. With `wait`
+        it answers once the app's API takes requests, or raises
+        START_TIMEOUT after `timeout` seconds. An app that is starting but not
+        yet listening is launched again, which only brings its window forward
+        (the app runs one instance per userData folder). NOT_LAUNCHABLE: no
+        install to start, as for an extra environment's dev checkout."""
+        if self.is_running():
+            return False
+        from .launch import NotLaunchable, launch_app
+        try:
+            launch_app(self.paths.user_data, app_path=app_path)
+        except NotLaunchable as error:
+            raise LocalInterfaceError(str(error), body={'error': 'NOT_LAUNCHABLE'}) from error
+        self._identity = None
+        if wait:
+            self._wait_until(self.is_running, timeout, 'START_TIMEOUT',
+                             'ScreenPlan did not answer on port {} within {} s of starting'.format(self.paths.port, timeout))
+        return True
+
+    def stop_controller(self, wait=True, timeout=STOP_WAIT_SECONDS, reason=None):
+        """Quits the app the way its window's Quit does (POST /api/app/quit),
+        if it is running: answers False, doing nothing, when it is not, else
+        True. With `wait` it answers once the app has let go of its port, or
+        raises STOP_TIMEOUT. `reason` goes in the app's log. Only a process on
+        this machine can quit it: the app refuses a quit relayed from another
+        host (LOCAL_ONLY)."""
+        if not self.is_running():
+            return False
+        body = {'reason': reason} if reason else {}
+        self.request('POST', '/api/app/quit', body)
+        self._identity = None
+        if wait:
+            self._wait_until(lambda: not self._port_open(), timeout, 'STOP_TIMEOUT',
+                             'ScreenPlan still holds port {} {} s after it was asked to quit'.format(self.paths.port, timeout))
+        return True
+
+    @staticmethod
+    def _wait_until(condition, timeout, code, message):
+        deadline = time.monotonic() + timeout
+        while not condition():
+            if time.monotonic() >= deadline:
+                raise LocalInterfaceError(message, body={'error': code})
+            time.sleep(POLL_SECONDS)
 
     # -- triggering scripts ------------------------------------------------
 

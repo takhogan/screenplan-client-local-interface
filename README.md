@@ -28,6 +28,29 @@ script_id = local.queue_script({'script_name': 'MyScript', 'args': [], 'parallel
 local.request('GET', '/api/get_running_events')
 ```
 
+### Starting and stopping the app
+
+```python
+local.start_controller()   # starts it if it is not running yet; False when it already was
+local.stop_controller()    # quits it if it is running; False when it was not
+local.is_running()         # whether it answers on its port, with its certificate and token
+```
+
+`start_controller()` needs nothing from the app: when nothing answers on its
+port it launches the installed app that owns the userData folder it found
+(the Controller's, else the Client's) through the OS (`open -b` with the
+bundle id on macOS, so it is its own process; the Squirrel executable under
+`%LOCALAPPDATA%` on Windows), or `app_path`. It then waits, up to `timeout`
+(120 s), until the app's API takes requests (`START_TIMEOUT` past that). An
+extra environment's folder belongs to a dev checkout, which `npm run env -- up`
+starts: there it raises `NOT_LAUNCHABLE` unless given `app_path`.
+
+`stop_controller()` asks the app to quit the way its window's Quit does
+(`POST /api/app/quit`) and waits, up to `timeout` (30 s), for it to let go of
+its port (`STOP_TIMEOUT`). Only a process on this machine can quit it: the app
+refuses a quit relayed from another host (`LOCAL_ONLY`), since nothing could
+start it again from there. A Controller from before this route answers 404.
+
 ### Live feeds
 
 The app's `running_scripts` and `running_events` feeds come over its loopback

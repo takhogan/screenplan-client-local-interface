@@ -34,7 +34,7 @@ def make_cert(folder):
 class FakeApp:
     """Answers like the app: a token check, then a canned answer per route."""
 
-    def __init__(self, cert, key, product='controller', token='token-1'):
+    def __init__(self, cert, key, product='controller', token='token-1', port=0):
         self.token = token
         self.product = product
         self.calls = []
@@ -78,7 +78,7 @@ class FakeApp:
             def do_POST(self):
                 self._answer('POST')
 
-        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(cert, key)
         self.server.socket = context.wrap_socket(self.server.socket, server_side=True)

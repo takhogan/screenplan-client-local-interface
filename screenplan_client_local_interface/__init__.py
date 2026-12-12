@@ -10,6 +10,9 @@ through the local app's /api/remote-request, which does the relaying.
     local = ClientLocalInterface()
     local.run_script('Folder/MyScript', workspace='Default', inputs={'query': 'x'})
 
+start_controller() starts the app if it is not running yet, and
+stop_controller() quits it.
+
 Live feeds (running_scripts, running_events) need the `subscribe` extra:
 await local.subscribe('running_scripts', on_update) answers a
 SubscriptionHandle.
