@@ -197,6 +197,15 @@ def test_a_rotated_token_is_reread_after_a_403(app, user_data):
     assert app.calls[-1][3] == {'updateActions': [{'updateAction': 'create', 'updateObject': {'script_name': 'Script'}}]}
 
 
+def test_a_token_that_stays_wrong_raises_a_403_after_one_retry(app, user_data):
+    app.answers['/api/updateQueue'] = (200, {'updateActionResults': [{'scriptId': 'q1'}]})
+    app.token = 'token-2'  # the file keeps token-1: no new token ever comes
+    with pytest.raises(LocalInterfaceError) as error:
+        interface(user_data).queue_script({'script_name': 'Script'})
+    assert error.value.status == 403
+    assert [call[2] for call in app.calls] == ['Bearer token-1', 'Bearer token-1']
+
+
 def test_an_error_answer_raises_with_its_body(app, user_data):
     app.answers['/api/vcs/run'] = (409, {'error': 'REFUSED', 'reason': 'types-secrets', 'message': 'needs approval'})
     with pytest.raises(LocalInterfaceError) as error:

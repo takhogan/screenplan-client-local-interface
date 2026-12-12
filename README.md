@@ -7,7 +7,7 @@ talks to the backend or the relay itself: a run on another host goes through
 the local app's `/api/remote-request`, which does the relaying.
 
 ScriptScheduler and ScriptEngine send every request to their controller
-through it.
+through it, and ScriptScheduler follows the `running_scripts` feed through it.
 
 ```python
 from screenplan_client_local_interface import ClientLocalInterface
@@ -27,6 +27,30 @@ script_id = local.queue_script({'script_name': 'MyScript', 'args': [], 'parallel
 # Any other route of the local API.
 local.request('GET', '/api/get_running_events')
 ```
+
+### Live feeds
+
+The app's `running_scripts` and `running_events` feeds come over its loopback
+websocket. They need the `subscribe` extra
+(`pip install "screenplan-client-local-interface[subscribe]"`, which brings
+`websockets`).
+
+```python
+async def follow():
+    def on_update(data):           # the feed's first state, then every change
+        if not data['list']:
+            return 'idle'          # a truthy answer ends the subscription
+
+    handle = await local.subscribe('running_scripts', on_update)
+    try:
+        return await handle.wait()  # 'idle'
+    finally:
+        await handle.close()
+```
+
+It reconnects with backoff until `on_update` ends it or `handle.close()`,
+resuming the app's session, and reads the token afresh at every connection.
+Like a request, it never connects without the app's certificate.
 
 ## How it finds the app
 
@@ -54,6 +78,8 @@ the token.
 - **Address**: requests go to 127.0.0.1, with the certificate checked against
   `localhost`. Asking for `localhost` costs a 2 s connect timeout on Windows,
   which tries `::1` first while the app listens on IPv4 only.
+- **Feeds**: a refused handshake (a wrong or rotated token) only reconnects,
+  with the token read again; a feed never raises for a refused connection.
 - **Errors**: a status other than 2xx raises `LocalInterfaceError` with
   `status`, `body` and the typed `code` the app named. Connection errors are
   requests' own exceptions.

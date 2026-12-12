@@ -301,3 +301,21 @@ class ClientLocalInterface:
         if results and isinstance(results[0], dict):
             return results[0].get('scriptId')
         return None
+
+    # -- live feeds ----------------------------------------------------------
+
+    async def subscribe(self, feed, on_update, on_connection_established=None, **reconnect):
+        """Subscribes to the app's live `feed` ('running_scripts' or
+        'running_events') over its loopback websocket, and answers a
+        SubscriptionHandle at once. `on_update(data)` (a function or a
+        coroutine) gets the feed's first state, then every change; a truthy
+        answer ends the subscription, and handle.wait() answers it.
+        `on_connection_established()` is called once, at the first session.
+
+        It reconnects with backoff (`reconnect_initial_delay`,
+        `reconnect_max_delay`) until on_update ends it or handle.close(),
+        reading the token afresh each time, and like a request it never
+        connects without the app's certificate. Needs the `websockets`
+        package (the `subscribe` extra)."""
+        from .subscription import subscribe
+        return await subscribe(self, feed, on_update, on_connection_established, **reconnect)
