@@ -41,9 +41,21 @@ port it launches the installed app that owns the userData folder it found
 (the Controller's, else the Client's) through the OS (`open -b` with the
 bundle id on macOS, so it is its own process; the Squirrel executable under
 `%LOCALAPPDATA%` on Windows), or `app_path`. It then waits, up to `timeout`
-(120 s), until the app's API takes requests (`START_TIMEOUT` past that). An
-extra environment's folder belongs to a dev checkout, which `npm run env -- up`
-starts: there it raises `NOT_LAUNCHABLE` unless given `app_path`.
+(120 s), until the app's API takes requests (`START_TIMEOUT` past that).
+
+It raises `NOT_LAUNCHABLE` at once when there is nothing to start: the app is
+not installed (`ScreenPlan Controller is not installed on this machine`, from
+macOS's `open` or a missing executable on Windows), or the folder is an extra
+environment's, which belongs to a dev checkout that `npm run env -- up`
+starts (pass `app_path` there).
+
+The names: the Controller's userData folder, bundle id and Squirrel folder
+kept its old name, ScriptEngineController, so an install of either name
+(`ScriptEngineController.app` or `ScreenPlan Controller.app`, and either
+`.exe`) is found. Before any app has run there is no token to choose a folder
+by, so the one whose app is installed is used (`/Applications` and
+`~/Applications` by bundle id on macOS, the Squirrel folder on Windows), the
+Controller's when both or neither are.
 
 `stop_controller()` asks the app to quit the way its window's Quit does
 (`POST /api/app/quit`) and waits, up to `timeout` (30 s), for it to let go of

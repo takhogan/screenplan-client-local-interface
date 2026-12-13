@@ -99,7 +99,8 @@ def find_local_paths(user_data=None, token_file=None, server_config_file=None, d
     sets for the processes it starts (SCREENPLAN_AUTH_HASH_PATH,
     SCREENPLAN_SERVER_CONFIG_PATH, SCREENPLAN_DATA_ROOT, SCREENPLAN_USER_DATA_PATH),
     then the Controller's userData folder, then the Client's. A folder counts
-    when it holds a token file; with neither, the Controller's is assumed."""
+    when it holds a token file; with neither (no app has run yet), the folder
+    of the one that is installed, the Controller's when both or neither are."""
     env = os.environ if env is None else env
     token_file = token_file or env.get('SCREENPLAN_AUTH_HASH_PATH')
     server_config_file = server_config_file or env.get('SCREENPLAN_SERVER_CONFIG_PATH')
@@ -110,8 +111,8 @@ def find_local_paths(user_data=None, token_file=None, server_config_file=None, d
         candidates = [os.path.join(default_app_data_folder(), folder) for _, folder in USER_DATA_FOLDERS]
         user_data = next(
             (folder for folder in candidates if os.path.exists(os.path.join(folder, TOKEN_FILE))),
-            candidates[0]
-        )
+            None
+        ) or _installed_folder(candidates, env)
     token_file = token_file or os.path.join(user_data, TOKEN_FILE)
     server_config_file = server_config_file or os.path.join(user_data, SERVER_CONFIG_FILE)
     server_config = _read_json(server_config_file)
@@ -121,6 +122,16 @@ def find_local_paths(user_data=None, token_file=None, server_config_file=None, d
     if port is None:
         port = server_config.get('port') if _valid_port(server_config.get('port')) else DEFAULT_PORT
     return LocalPaths(user_data, token_file, server_config_file, data_root, int(port), find_cert_file(data_root))
+
+
+def _installed_folder(candidates, env):
+    """The first userData folder whose app is installed, else the first."""
+    from . import launch
+    for folder in candidates:
+        install = launch.install_for(folder)
+        if install and launch.find_installed_app(install, env=env):
+            return folder
+    return candidates[0]
 
 
 def find_cert_file(data_root):

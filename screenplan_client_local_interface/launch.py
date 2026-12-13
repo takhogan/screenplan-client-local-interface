@@ -1,6 +1,8 @@
 """Finding and launching the installed app, for ClientLocalInterface.start_controller()."""
 
+import glob
 import os
+import plistlib
 import subprocess
 import sys
 
@@ -12,17 +14,25 @@ import sys
 INSTALLS = {
     'ScriptEngineController': {
         'product': 'controller',
+        'name': 'ScreenPlan Controller',
         'bundle_id': 'com.screenplan.script-engine-controller',
         'squirrel_folder': 'ScriptEngineController',
         'executables': ('ScreenPlan Controller.exe', 'ScriptEngineController.exe'),
     },
     'ScreenPlan Client': {
         'product': 'client',
+        'name': 'ScreenPlan Client',
         'bundle_id': 'com.screenplan.client',
         'squirrel_folder': 'ScreenPlanClient',
         'executables': ('ScreenPlan Client.exe',),
     },
 }
+
+
+# Where macOS apps are installed, looked through for one with the bundle id.
+# LaunchServices (`open -b`) also knows apps elsewhere; this is only for
+# telling which product is installed before either has run.
+MAC_APPLICATION_FOLDERS = ('/Applications', '~/Applications')
 
 
 class NotLaunchable(Exception):
@@ -34,6 +44,31 @@ def install_for(user_data):
     folder (ScriptEngineController-env-x) belongs to a dev checkout, not to an
     installed app."""
     return INSTALLS.get(os.path.basename(os.path.normpath(user_data)))
+
+
+def _mac_bundle_id(app):
+    try:
+        with open(os.path.join(app, 'Contents', 'Info.plist'), 'rb') as handle:
+            return plistlib.load(handle).get('CFBundleIdentifier')
+    except Exception:  # noqa: BLE001 - any other app's unreadable or malformed plist (expat errors too)
+        return None
+
+
+def find_installed_app(install, env=None, platform=None, app_folders=MAC_APPLICATION_FOLDERS):
+    """The installed app of `install` (an INSTALLS entry): its .app on macOS,
+    found by bundle id in the Applications folders, its executable on
+    Windows. None when it is not installed, or on another platform."""
+    env = os.environ if env is None else env
+    platform = platform or sys.platform
+    if platform == 'darwin':
+        for folder in app_folders:
+            for app in sorted(glob.glob(os.path.join(os.path.expanduser(folder), '*.app'))):
+                if _mac_bundle_id(app) == install['bundle_id']:
+                    return app
+        return None
+    if platform == 'win32':
+        return _windows_executable(install, env)
+    return None
 
 
 def _windows_executable(install, env):
@@ -51,12 +86,14 @@ def _app_env(env):
     return {key: value for key, value in env.items() if not key.startswith('SCREENPLAN_')}
 
 
-def launch_app(user_data, app_path=None, env=None, platform=None, popen=subprocess.Popen):
+def launch_app(user_data, app_path=None, env=None, platform=None, popen=None, run=None):
     """Starts the installed app that owns `user_data`, or `app_path` (a .app
     on macOS, an .exe on Windows), detached from this process. Answers the
     command it ran. Raises NotLaunchable when there is nothing to start."""
     env = os.environ if env is None else env
     platform = platform or sys.platform
+    popen = popen or subprocess.Popen
+    run = run or subprocess.run
     install = install_for(user_data)
     if platform == 'darwin':
         # Through LaunchServices, so the app is its own process (not this
@@ -67,8 +104,18 @@ def launch_app(user_data, app_path=None, env=None, platform=None, popen=subproce
             command = ['open', '-b', install['bundle_id']]
         else:
             raise NotLaunchable(_not_installed(user_data))
-        popen(command, env=_app_env(env), stdin=subprocess.DEVNULL,
-              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
+        # `open` answers once LaunchServices has the app started, and fails
+        # (exit 1) when no app has that bundle id or path.
+        result = run(command, env=_app_env(env), stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
+        if result.returncode != 0:
+            detail = (result.stderr or b'').decode('utf-8', 'replace').strip()
+            if app_path:
+                message = 'macOS could not open {}'.format(app_path)
+            else:
+                message = '{} is not installed on this machine (macOS knows no app with bundle id {})'.format(
+                    install['name'], install['bundle_id'])
+            raise NotLaunchable(message + (': ' + detail if detail else ''))
         return command
     if platform == 'win32':
         executable = app_path or (install and _windows_executable(install, env))
@@ -87,7 +134,8 @@ def launch_app(user_data, app_path=None, env=None, platform=None, popen=subproce
 
 
 def _not_installed(user_data):
-    if install_for(user_data):
-        return 'ScreenPlan is not installed on this machine'
+    install = install_for(user_data)
+    if install:
+        return '{} is not installed on this machine'.format(install['name'])
     return ('{} belongs to no installed ScreenPlan app (an extra environment runs a dev checkout, '
             'which `npm run env -- up` starts): pass app_path'.format(user_data))
