@@ -28,6 +28,33 @@ script_id = local.queue_script({'script_name': 'MyScript', 'args': [], 'parallel
 local.request('GET', '/api/get_running_events')
 ```
 
+### As an application, with an API key
+
+The app's own token is for its own helpers. An application of yours calls
+with an API key, made in the app's API keys page or by the `create_api_key`
+MCP tool (which asks you first). A key reaches only the toolkit tools and
+published scripts it names, works only on the machine it was made on (it is
+sent with the app's presence token, which the interface reads from the
+app's userData folder), and expires unless made not to.
+
+```python
+local = ClientLocalInterface(api_key=os.environ['SCREENPLAN_API_KEY'])
+
+# A toolkit tool, at the version the host approved; waits for its outputs.
+answer = local.call_tool('invoices', 'sync_month', inputs={'month': "'2026-12'"})
+answer['result']['outputs']
+
+# A published script, pinned to the version deployed; with wait=True, its run-result.
+run = local.run_script('MonthlyReport', version='v1.4.0', inputs={'month': "'2026-12'"}, wait=True)
+run['result']['status'], run['result']['outputs']
+```
+
+Typed refusals arrive as `LocalInterfaceError.code`: `NEEDS_APPROVAL` (an
+action the account's policy asks for, not granted to the key), `NOT_ALLOWED`,
+`KEY_EXPIRED`, `KEY_REVOKED`, `PRESENCE_REQUIRED`, `RATE_LIMITED`,
+`INPUTS_UNKNOWN` (an input the script does not have) and `VERSION_NOT_FOUND`.
+`$SCREENPLAN_API_KEY` is used when `api_key` is not given.
+
 ### Starting and stopping the app
 
 ```python

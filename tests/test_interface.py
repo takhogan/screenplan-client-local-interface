@@ -38,6 +38,8 @@ class FakeApp:
         self.token = token
         self.product = product
         self.calls = []
+        self.presence = []
+        self.queries = []
         self.answers = {}
         app = self
 
@@ -54,6 +56,8 @@ class FakeApp:
                     body = json.loads(raw) if raw else None
                 path = self.path.split('?')[0]
                 app.calls.append((method, path, self.headers.get('Authorization'), body))
+                app.presence.append(self.headers.get('X-ScreenPlan-Presence'))
+                app.queries.append(self.path.partition('?')[2])
                 if self.headers.get('Authorization') != 'Bearer ' + app.token:
                     return self._send(403, {'message': 'forbidden'})
                 if path == '/api/host-identity':
@@ -251,3 +255,42 @@ def test_the_clients_loopback_certificate_counts(app, user_data):
     local = interface(user_data)
     assert local.paths.cert_file.endswith('ScreenPlan-LoopbackCert.pem')
     assert local.identity()['product'] == 'controller'
+
+
+def test_an_api_key_goes_with_the_presence_token_and_a_403_is_not_retried(app, user_data):
+    write_json(os.path.join(user_data, 'assets', 'local_presence.json'), {'presence': 'here-1'})
+    local = interface(user_data, api_key='spk_abcd1234_secret')
+    app.token = 'spk_abcd1234_secret'
+    app.answers['/api/vcs/run'] = (200, {'scriptId': 's1', 'version': '1.2.0'})
+    assert local.run_script('Q', inputs={'month': "'2026-12'"}, version='v1.2.0')['version'] == '1.2.0'
+    assert app.presence[-1] == 'here-1'
+    assert app.calls[-1][3]['version'] == 'v1.2.0'
+
+    app.answers['/api/vcs/run'] = (403, {'error': 'NEEDS_APPROVAL', 'message': 'not granted'})
+    before = len(app.calls)
+    with pytest.raises(LocalInterfaceError) as error:
+        local.run_script('Q')
+    assert error.value.code == 'NEEDS_APPROVAL'
+    assert len(app.calls) == before + 1
+
+
+def test_call_tool_waits_for_the_result(app, user_data, monkeypatch):
+    monkeypatch.setattr('screenplan_client_local_interface.interface.RUN_POLL_SECONDS', 0)
+    local = interface(user_data)
+    app.answers['/api/agent-toolkits/invoices/call'] = (200, {'scriptId': 't1', 'callId': 'c1'})
+    states = iter([{'status': 'started', 'done': False}, {'status': 'completed', 'done': True, 'result': {'outputs': {'total': 3}}}])
+    app.answers['/api/agent-toolkits/call-state'] = (200, lambda body: next(states))
+    answer = local.call_tool('invoices', 'sync_month', inputs={'month': "'2026-12'"})
+    assert answer['result']['outputs'] == {'total': 3}
+    assert app.calls[1][3] == {'workspace': 'Default', 'tool': 'sync_month', 'inputs': {'month': "'2026-12'"}}
+    assert app.queries[-1] == 'scriptId=t1'
+
+
+def test_a_wait_gives_up_after_its_timeout(app, user_data, monkeypatch):
+    monkeypatch.setattr('screenplan_client_local_interface.interface.RUN_POLL_SECONDS', 0)
+    local = interface(user_data)
+    app.answers['/api/vcs/run'] = (200, {'scriptId': 's2'})
+    app.answers['/api/vcs/test-run'] = (200, {'status': 'started', 'done': False})
+    with pytest.raises(LocalInterfaceError) as error:
+        local.run_script('Q', wait=True, wait_timeout=0)
+    assert error.value.code == 'RUN_TIMEOUT'

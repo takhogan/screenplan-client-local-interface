@@ -10,6 +10,13 @@ through the local app's /api/remote-request, which does the relaying.
     local = ClientLocalInterface()
     local.run_script('Folder/MyScript', workspace='Default', inputs={'query': 'x'})
 
+An application of the user's calls with an API key (made in the app's API
+keys page, or by the create_api_key MCP tool), which reaches only what it names:
+
+    local = ClientLocalInterface(api_key=os.environ['SCREENPLAN_API_KEY'])
+    result = local.call_tool('invoices', 'sync_month', inputs={'month': "'2026-12'"})
+    result['result']['outputs']
+
 start_controller() starts the app if it is not running yet, and
 stop_controller() quits it.
 
